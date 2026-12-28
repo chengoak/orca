@@ -22,6 +22,7 @@ import type { PRInfo } from '../../../../../../shared/github/pull-requests/pull-
 import {
   checksPanelManualRefreshProvider,
   refreshChecksPanelHostedReview,
+  refreshGitHubSidebarCaches,
   refreshHostedReviewForClick,
   useChecksPanelManualRefreshFailure
 } from './hosted-review-manual-refresh'
@@ -256,14 +257,17 @@ export function useChecksPanelManualRefresh(
               isCurrentRequest() &&
               checksPanelReviewStableKey(asyncResultKeyRef.current) ===
                 checksPanelReviewStableKey(prRequestKey)
-            await loadRefreshedPullRequestDetails(
-              groups,
-              repo,
-              branch,
-              refreshedPR,
-              () => isCurrentRequest() && isCurrentAsyncResult(prRequestKey),
-              isCurrentComments
-            )
+            await Promise.all([
+              loadRefreshedPullRequestDetails(
+                groups,
+                repo,
+                branch,
+                refreshedPR,
+                () => isCurrentRequest() && isCurrentAsyncResult(prRequestKey),
+                isCurrentComments
+              ),
+              refreshGitHubSidebarCaches(repo, refreshedPR)
+            ])
           } else if (isCurrentRequest()) {
             // A superseded or inconclusive lookup must not clear results no read will settle. A PR
             // that is really gone changes the read identity, and the section owners reset and re-read.

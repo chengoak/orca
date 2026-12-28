@@ -9,6 +9,7 @@
 import { act, useLayoutEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { workItemDetailsCache } from '@/components/github-item-dialog/load-item-details/work-item-details-cache'
 import { useChecksPanelGroups } from './ChecksPanel'
 import type { ChecksPanelGroups } from './panel/panel-groups'
 import { ConfirmationDialogContext } from '@/lib/confirmation/confirmation-dialog-context'
@@ -149,6 +150,7 @@ function setupIpcHarness(options?: {
       counts.prComments += 1
       return options?.commentsDelay ? options.commentsDelay() : commentsPayload
     }),
+    workItemDetails: vi.fn(async () => null),
     onWorkItemMutated: vi.fn(() => () => {}),
     updateIssueCommentBySlug: vi.fn(async () => ({ ok: true as const })),
     deleteIssueCommentBySlug: vi.fn(async () => ({ ok: true as const }))
@@ -285,6 +287,7 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-12-16T12:00:00Z'))
+  workItemDetailsCache.clear()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -294,6 +297,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  workItemDetailsCache.clear()
   useAppStore.setState(initialStoreState, true)
   vi.unstubAllGlobals()
   vi.useRealTimers()
