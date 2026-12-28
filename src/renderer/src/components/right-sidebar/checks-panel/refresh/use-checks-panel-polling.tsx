@@ -1,5 +1,8 @@
 import { getRepoExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import { appStoreActions } from '@/store/actions'
+import { useAppStore } from '@/store/index'
+import { getPRChecksCacheTtl } from '@/store/github/cache/cache-identity'
+import { isFresh } from '@/store/github/cache/cache-policy'
 import { useChecksDetailTimer } from './use-checks-detail-timer'
 import {
   ChecksDetailPollingPolicy,
@@ -28,7 +31,14 @@ import type { ChecksPanelGroups } from '../panel/panel-groups'
 
 export type ChecksPanelPollingGroups = Pick<
   ChecksPanelGroups,
-  'workspace' | 'panel' | 'checksRead' | 'commentsRead' | 'readTracking' | 'review' | 'activeRead'
+  | 'workspace'
+  | 'panel'
+  | 'checksRead'
+  | 'commentsRead'
+  | 'readTracking'
+  | 'review'
+  | 'eligibility'
+  | 'activeRead'
 >
 
 export function useChecksPanelPolling(groups: ChecksPanelPollingGroups) {
@@ -77,18 +87,31 @@ export function useChecksPanelPolling(groups: ChecksPanelPollingGroups) {
       /** The panel's own timer: a paired host may answer from its last read at its cadence. */
       background?: boolean
     } = {}) => {
-      const { workspace, checksRead, readTracking, review, activeRead } = groupsRef.current
+      const { workspace, checksRead, readTracking, review, eligibility, activeRead } =
+        groupsRef.current
       const { repo, branch } = workspace
-      const { setChecksLoading, setChecks, setChecksError } = checksRead
+      const { checksLoaded, setChecksLoading, setChecks, setChecksError } = checksRead
       const { pollIntervalRef, prevChecksRef } = readTracking
       const { fetchPRChecks } = appStoreActions
       const { prNumber, pr, prCacheKey } = review
+      const { checksCacheKey } = eligibility
       const { isCurrentAsyncResult } = activeRead
       const targetPRNumber = prNumberOverride ?? prNumber
       if (!repo || !targetPRNumber) {
         return
       }
-      setChecksLoading(true)
+      const cached =
+        prNumberOverride == null && checksCacheKey
+          ? useAppStore.getState().checksCache[checksCacheKey]
+          : undefined
+      const willHitFreshCache =
+        !force &&
+        isFresh(cached, getPRChecksCacheTtl(cached)) &&
+        (!pr?.headSha || cached?.headSha === pr.headSha)
+      const startedLoading = !checksLoaded || !willHitFreshCache
+      if (startedLoading) {
+        setChecksLoading(true)
+      }
       await runWithFinally(
         async () => {
           try {
@@ -151,6 +174,7 @@ export function useChecksPanelPolling(groups: ChecksPanelPollingGroups) {
         },
         () => {
           if (
+            startedLoading &&
             isCurrentAsyncResult(
               checksPanelAsyncResultKey(prCacheKey, branch, targetPRNumber, pr?.prRepo, pr?.headSha)
             )

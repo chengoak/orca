@@ -78,30 +78,65 @@ export function useChecksPanelReviewState({
   const prFetchedAt = useAppStoreKey('prCache', (prCache) =>
     prCacheKey ? prCache[prCacheKey]?.fetchedAt : undefined
   )
-  const checksCacheKey =
-    repo && prNumber
+  // Only GitHub uses its refresh coordinator; linked reviews disambiguate the provider resolver's null-to-GitHub default.
+  const hasNonGitHubLinkedReview =
+    activeWorktree?.linkedGitLabMR != null ||
+    activeWorktree?.linkedBitbucketPR != null ||
+    activeWorktree?.linkedAzureDevOpsPR != null ||
+    activeWorktree?.linkedGiteaPR != null
+  const isGitHubPRCacheTarget = Boolean(
+    repo &&
+    prNumber &&
+    (activeReview ? activeReview.provider === 'github' : !hasNonGitHubLinkedReview)
+  )
+  const checksHeadCacheKey = isGitHubPRCacheTarget
+    ? getGitHubRepoCacheKey(
+        repo!.path,
+        repo!.id,
+        prChecksCacheSuffix(prNumber!, pr?.prRepo, pr?.headSha),
+        settings,
+        repo!.connectionId,
+        repo!.executionHostId,
+        true
+      )
+    : ''
+  const checksLegacyCacheKey =
+    isGitHubPRCacheTarget && pr?.headSha
       ? getGitHubRepoCacheKey(
-          repo.path,
-          repo.id,
-          prChecksCacheSuffix(prNumber, pr?.prRepo),
+          repo!.path,
+          repo!.id,
+          prChecksCacheSuffix(prNumber!, pr?.prRepo),
           settings,
-          repo.connectionId,
-          repo.executionHostId,
+          repo!.connectionId,
+          repo!.executionHostId,
           true
         )
-      : ''
-  const commentsCacheKey =
-    repo && prNumber
-      ? getGitHubRepoCacheKey(
-          repo.path,
-          repo.id,
-          prCommentsCacheSuffix(prNumber, pr?.prRepo),
-          settings,
-          repo.connectionId,
-          repo.executionHostId,
-          true
-        )
-      : ''
+      : checksHeadCacheKey
+  const prHeadSha = pr?.headSha
+  const checksCacheKey = useAppStoreKey('checksCache', (checksCache) => {
+    if (!checksHeadCacheKey) {
+      return ''
+    }
+    if (checksCache[checksHeadCacheKey]) {
+      return checksHeadCacheKey
+    }
+    const legacyEntry = checksCache[checksLegacyCacheKey]
+    if (legacyEntry && (!prHeadSha || legacyEntry.headSha === prHeadSha)) {
+      return checksLegacyCacheKey
+    }
+    return checksHeadCacheKey
+  })
+  const commentsCacheKey = isGitHubPRCacheTarget
+    ? getGitHubRepoCacheKey(
+        repo!.path,
+        repo!.id,
+        prCommentsCacheSuffix(prNumber!, pr?.prRepo),
+        settings,
+        repo!.connectionId,
+        repo!.executionHostId,
+        true
+      )
+    : ''
   const checksFetchedAt = useAppStoreKey('checksCache', (checksCache) =>
     checksCacheKey ? checksCache[checksCacheKey]?.fetchedAt : undefined
   )
@@ -185,12 +220,6 @@ export function useChecksPanelReviewState({
   const hostedReviewCreateProvider = resolveHostedReviewCreationProvider(
     hostedReviewCreation?.provider
   )
-  // Only GitHub uses its refresh coordinator; linked reviews disambiguate the provider resolver's null-to-GitHub default.
-  const hasNonGitHubLinkedReview =
-    activeWorktree?.linkedGitLabMR != null ||
-    activeWorktree?.linkedBitbucketPR != null ||
-    activeWorktree?.linkedAzureDevOpsPR != null ||
-    activeWorktree?.linkedGiteaPR != null
   const isGitHubReviewContext = hostedReviewCreation
     ? hostedReviewCreation.provider === 'github'
     : !hasNonGitHubLinkedReview
@@ -311,6 +340,8 @@ export function useChecksPanelReviewState({
   const createComposerOpen =
     !isFolder && !activeReview && Boolean(branch) && confirmedReadiness.confirmed
   return {
+    checksCacheKey,
+    commentsCacheKey,
     prFetchedAt,
     checksFetchedAt,
     commentsFetchedAt,

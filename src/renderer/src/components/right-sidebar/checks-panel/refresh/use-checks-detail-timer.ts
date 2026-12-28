@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useAppStore } from '@/store/index'
+import { ENTRY_REFRESH_GRACE_MS } from './checks-entry-refresh'
 import {
   REVIEW_REFRESH_COOLDOWN_MS,
   subscribePRAutoRefreshCadence,
@@ -11,6 +13,14 @@ import type { ChecksDetailPollingPolicy } from '../../../../../../shared/github/
 import type { ChecksPanelPollingGroups, ChecksPanelPollingState } from './use-checks-panel-polling'
 import { runWithFinally } from '@/lib/run-with-finally'
 import { isBridgeReviewRepo } from '@/store/slices/hosted-review/refresh/bridge-review-blur-pause'
+
+function readCachedChecks(cacheKey: string) {
+  return useAppStore.getState().checksCache[cacheKey]?.data ?? null
+}
+
+function readCachedChecksFetchedAt(cacheKey: string) {
+  return useAppStore.getState().checksCache[cacheKey]?.fetchedAt
+}
 
 export function useChecksDetailTimer({
   groups,
@@ -32,17 +42,24 @@ export function useChecksDetailTimer({
   const { setComments, setCommentsLoading } = groups.commentsRead
   const { pollIntervalRef, prevChecksRef } = groups.readTracking
   const { activeGitLabReview, pr, prNumber } = groups.review
+  const { checksCacheKey } = groups.eligibility
   const isGitLabReview = activeGitLabReview !== null
   // A new identity always schedules this timer's wake read, which settles what it resets. GitHub
   // comments have their own read (review data), so only a GitLab read owns comments here.
-  const [readIdentity, setReadIdentity] = useState(requestIdentity)
+  const [readIdentity, setReadIdentity] = useState<string | null>(null)
   if (readIdentity !== requestIdentity) {
+    const initialMount = readIdentity === null
     setReadIdentity(requestIdentity)
-    setChecks(null)
-    setChecksLoading(false)
-    if (isGitLabReview) {
-      setComments(undefined)
-      setCommentsLoading(false)
+    const seededChecks = !isGitLabReview && checksCacheKey ? readCachedChecks(checksCacheKey) : null
+    if (!initialMount || seededChecks !== null) {
+      setChecks(seededChecks)
+    }
+    if (!initialMount) {
+      setChecksLoading(false)
+      if (isGitLabReview) {
+        setComments(undefined)
+        setCommentsLoading(false)
+      }
     }
   }
   const refreshRef = useRef<(() => void) | null>(null)
@@ -125,10 +142,18 @@ export function useChecksDetailTimer({
         }
         const token = Symbol()
         const shown = firstReadRef.current
+        const currentChecksCacheKey = groupsRef.current.eligibility.checksCacheKey
+        const currentChecksFetchedAt = currentChecksCacheKey
+          ? readCachedChecksFetchedAt(currentChecksCacheKey)
+          : groupsRef.current.eligibility.checksFetchedAt
+        const checksEntryStale =
+          !isGitLabReview &&
+          (currentChecksFetchedAt === undefined ||
+            currentChecksFetchedAt < now - ENTRY_REFRESH_GRACE_MS)
         const force =
           forceNextFetchRef.current ||
           trigger === 'visibility' ||
-          (shown && Number.isFinite(lastAttemptAtRef.current))
+          (shown && (Number.isFinite(lastAttemptAtRef.current) || checksEntryStale))
         firstReadRef.current = false
         lastAttemptAtRef.current = now
         nextAttemptAtRef.current = Infinity

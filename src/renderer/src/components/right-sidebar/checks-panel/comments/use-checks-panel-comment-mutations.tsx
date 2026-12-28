@@ -1,4 +1,5 @@
 import { useCallback } from 'react'
+import { getRepoExecutionHostId } from '#shared/execution-host/execution-host'
 import { appStoreActions } from '@/store/actions'
 import { forgeOwnerHostIdForWorkspace } from '@/runtime/source-control/forge/forge-credential-target'
 import { toast } from 'sonner'
@@ -37,8 +38,12 @@ export function useChecksPanelCommentMutations({
   const { activeWorktree, branch, repo } = workspace
   const { confirm } = panel
   const { commentsRef, setComments } = commentsRead
-  const { addPRConversationComment, addPRReviewCommentReply, setPRCommentReaction } =
-    appStoreActions
+  const {
+    addPRConversationComment,
+    addPRReviewCommentReply,
+    patchCachedPRComments,
+    setPRCommentReaction
+  } = appStoreActions
   const { pr, prCacheKey, prNumber } = review
   const { isCurrentAsyncResult } = activeRead
   const { commentsDisabledReason } = commentResolution
@@ -116,19 +121,45 @@ export function useChecksPanelCommentMutations({
           ok: false as const,
           error: { message: errorMessage(error) }
         }))
-      if (!isCurrentAsyncResult(requestKey)) {
-        return result.ok
-      }
       if (!result.ok) {
-        toast.error(result.error.message)
+        if (isCurrentAsyncResult(requestKey)) {
+          toast.error(result.error.message)
+        }
         return false
       }
-      setComments((prev) =>
-        prev.map((entry) => (entry.id === comment.id ? { ...entry, body } : entry))
-      )
+      const applyEdit = (entries: PRComment[]): PRComment[] => {
+        let changed = false
+        const next = entries.map((entry) => {
+          if (entry.id !== comment.id || entry.body === body) {
+            return entry
+          }
+          changed = true
+          return { ...entry, body }
+        })
+        return changed ? next : entries
+      }
+      patchCachedPRComments(repo.path, prNumber, applyEdit, {
+        repoId: repo.id,
+        repoOwnerExecutionHostId: getRepoExecutionHostId(repo),
+        prRepo: pr.prRepo
+      })
+      if (!isCurrentAsyncResult(requestKey)) {
+        return true
+      }
+      setComments(applyEdit)
       return true
     },
-    [activeWorktree, branch, isCurrentAsyncResult, pr, prCacheKey, prNumber, repo, setComments]
+    [
+      activeWorktree,
+      branch,
+      isCurrentAsyncResult,
+      patchCachedPRComments,
+      pr,
+      prCacheKey,
+      prNumber,
+      repo,
+      setComments
+    ]
   )
 
   const handleDeleteComment = useCallback(
@@ -167,20 +198,32 @@ export function useChecksPanelCommentMutations({
           ok: false as const,
           error: { message: errorMessage(error) }
         }))
+      if (!result.ok) {
+        if (isCurrentAsyncResult(requestKey)) {
+          toast.error(result.error.message)
+        }
+        return
+      }
+      const applyDelete = (entries: PRComment[]): PRComment[] =>
+        entries.some((entry) => entry.id === comment.id)
+          ? entries.filter((entry) => entry.id !== comment.id)
+          : entries
+      patchCachedPRComments(repo.path, prNumber, applyDelete, {
+        repoId: repo.id,
+        repoOwnerExecutionHostId: getRepoExecutionHostId(repo),
+        prRepo: pr.prRepo
+      })
       if (!isCurrentAsyncResult(requestKey)) {
         return
       }
-      if (!result.ok) {
-        toast.error(result.error.message)
-        return
-      }
-      setComments((prev) => prev.filter((entry) => entry.id !== comment.id))
+      setComments(applyDelete)
     },
     [
       activeWorktree,
       branch,
       confirm,
       isCurrentAsyncResult,
+      patchCachedPRComments,
       pr,
       prCacheKey,
       prNumber,
