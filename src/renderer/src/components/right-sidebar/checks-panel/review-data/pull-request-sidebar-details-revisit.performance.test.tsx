@@ -12,6 +12,7 @@ import { act, useLayoutEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { workItemDetailsCache } from '@/components/github-item-dialog/load-item-details/work-item-details-cache'
+import { hostedReviewPropertiesCache } from '@/runtime/source-control/reviews/hosted-review-properties-client'
 import { ConfirmationDialogContext } from '@/lib/confirmation/confirmation-dialog-context'
 import { useAppStore } from '@/store/index'
 import { getGitHubPRCacheKey } from '#shared/github/cache/github-cache-key'
@@ -276,6 +277,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-12-16T12:00:00Z'))
   workItemDetailsCache.clear()
+  hostedReviewPropertiesCache.clear()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -286,6 +288,7 @@ afterEach(() => {
   act(() => root.unmount())
   container.remove()
   workItemDetailsCache.clear()
+  hostedReviewPropertiesCache.clear()
   useAppStore.setState(initialStoreState, true)
   vi.unstubAllGlobals()
   vi.useRealTimers()
